@@ -60,6 +60,12 @@ For multi-step tasks, state a brief plan:
 
 Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
 
+## 5. Versioning
+
+**Always update the app version on every code change.**
+
+- Whenever you modify application code, update `APP_VERSION` in `src/main.jsx` (format `YYYY-MM-DD`, or `YYYY-MM-DD.N` if multiple releases occur on the same day) so the browser console log always reflects the deployed code.
+
 ---
 
 **These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.

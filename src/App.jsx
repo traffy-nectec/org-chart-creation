@@ -9,6 +9,13 @@ import { ThailandAddressTypeahead, useAddressTypeaheadContext } from "react-thai
 import * as XLSX from 'xlsx';
 import { getOrgPath, generateBackendPayload, topologicalSort } from './utils/exportUtils';
 import { extractGoogleSheetIds, fetchGoogleSheetAsCSV } from './utils/googleSheetUtils';
+import {
+  cleanInvalidSymbols,
+  sanitizeString,
+  expandOrgNameForCheck,
+  cleanInput,
+  LOCATION_TYPO_DICT,
+} from './utils/correctionUtils';
 import toast, { Toaster } from 'react-hot-toast';
 import ReactFlowOrgChart from './ReactFlowOrgChart';
 import { RequesterDetailsModal, SubmissionsView, AdminView } from './StagingViews';
@@ -20,166 +27,6 @@ import { get as idbGet, set as idbSet, del as idbDel } from 'idb-keyval';
 // Global dictionary populated from backend on mount
 let orgNameAliases = [];
 let isAliasesLoaded = false;
-
-
-// Dictionary for suggesting correct locations when users make common spelling mistakes in Excel
-const LOCATION_TYPO_DICT = {
-  // Existing
-  'อรุณอัมรินทร์': { province: 'กรุงเทพมหานคร', district: 'บางกอกน้อย', subdistrict: 'อรุณอมรินทร์', postalCode: '10700' },
-  'ไผ่จำศิล': { province: 'อ่างทอง', district: 'วิเศษชัยชาญ', subdistrict: 'ไผ่จำศีล', postalCode: '14110' },
-  'ห้วยขะยุง': { province: 'อุบลราชธานี', district: 'วารินชำราบ', subdistrict: 'ห้วยขะยูง', postalCode: '34310' },
-  'ห้วยยะยูง': { province: 'อุบลราชธานี', district: 'วารินชำราบ', subdistrict: 'ห้วยขะยูง', postalCode: '34310' },
-  'บ้านจันทร์': { province: 'อุดรธานี', district: 'บ้านดุง', subdistrict: 'บ้านจันทน์', postalCode: '41190' },
-  // New from MOE.xlsx analysis
-  'โพธิไพศาล': { province: 'สกลนคร', district: 'กุสุมาลย์', subdistrict: 'โพธิ์ไพศาล', postalCode: '47210' },
-  'อุใดเจริญ': { province: 'สตูล', district: 'ควนกาหลง', subdistrict: 'อุไดเจริญ', postalCode: '91130' },
-  'บ่อสวก': { province: 'น่าน', district: 'เมืองน่าน', subdistrict: 'สวก', postalCode: '55000' },
-  'ปอพาน': { province: 'ร้อยเอ็ด', district: 'เมืองร้อยเอ็ด', subdistrict: 'ปอภาร', postalCode: '45000' },
-  'ปอภาร (ปอพาน)': { province: 'ร้อยเอ็ด', district: 'เมืองร้อยเอ็ด', subdistrict: 'ปอภาร', postalCode: '45000' },
-  'ทุ่งปี๊': { province: 'เชียงใหม่', district: 'แม่วาง', subdistrict: 'ทุ่งปี้', postalCode: '50360' },
-  'วังหงส์': { province: 'แพร่', district: 'เมืองแพร่', subdistrict: 'วังหงษ์', postalCode: '54000' },
-};
-const ABBREV_TO_FULL_DICT = {
-  'อ.': 'อำเภอ',
-  'ทน.': 'เทศบาลนคร',
-  'ทม.': 'เทศบาลเมือง',
-  'ทต.': 'เทศบาลตำบล',
-  'รพ.สต.': 'โรงพยาบาลส่งเสริมสุขภาพตำบล',
-  'รร.': 'โรงเรียน',
-  'สนง.': 'สำนักงาน',
-  'กทม.': 'กรุงเทพมหานคร',
-  'ผอ.': 'ผู้อำนวยการ',
-  'บก.': 'กองบังคับการ',
-  'จว.': 'จังหวัด',
-  'ตม.': 'ตรวจคนเข้าเมือง',
-};
-
-/**
- * Sanitizes and normalizes a string.
- * - Removes extra spaces
- * - Resolves double vowels (เเ -> แ) and duplicate tone marks
- * - Strips unwanted special characters
- * - Converts specific full names to abbreviations (FULL_TO_ABBREV_DICT)
- * - Expands specific abbreviations to full names (ABBREV_TO_FULL_DICT)
- */
-const sanitizeString = (str, options = { showToast: false }) => {
-  if (!str) return '';
-  let cleaned = String(str);
-
-  // 1. Fix double 'เ' -> 'แ'
-  cleaned = cleaned.replace(/เเ/g, 'แ');
-
-  // Fix 'ํา' (Nikhahit + Sara Aa) -> 'ำ' (Sara Am)
-  cleaned = cleaned.replace(/\u0E4D\u0E32/g, '\u0E33');
-
-  // Remove 'บัญชีทางการ'
-  cleaned = cleaned.replace(/บัญชีทางการ/g, '');
-
-  // 2. Remove consecutive repeated Thai vowels / tone marks (typos)
-  cleaned = cleaned.replace(/่+/g, '่');
-  cleaned = cleaned.replace(/้+/g, '้');
-  cleaned = cleaned.replace(/๊+/g, '๊');
-  cleaned = cleaned.replace(/๋+/g, '๋');
-  cleaned = cleaned.replace(/ิ+/g, 'ิ');
-  cleaned = cleaned.replace(/ี+/g, 'ี');
-  cleaned = cleaned.replace(/ึ+/g, 'ึ');
-  cleaned = cleaned.replace(/ื+/g, 'ื');
-  cleaned = cleaned.replace(/ุ+/g, 'ุ');
-  cleaned = cleaned.replace(/ู+/g, 'ู');
-  cleaned = cleaned.replace(/ั+/g, 'ั');
-  cleaned = cleaned.replace(/์+/g, '์');
-
-  // 3. Remove unwanted special characters, keep safe punctuation (- _ / \ ( ) [ ] . ,)
-  cleaned = cleaned.replace(/[^\u0E00-\u0E7FA-Za-z0-9\s\-_/\\()[\].,]/g, '');
-
-  // 4. Normalize spacing
-  cleaned = cleaned.replace(/\s+/g, ' ').trim();
-
-  // 5. Abbreviate full names and perform replacements from database
-  for (const alias of orgNameAliases) {
-    if (cleaned.includes(alias.search_text)) {
-      cleaned = cleaned.replaceAll(alias.search_text, alias.replace_text);
-      if (options.showToast) {
-        toast.success(`เปลี่ยนคำว่า "${alias.search_text}" เป็น "${alias.replace_text}"`, {
-          duration: 3000,
-        });
-      }
-    }
-  }
-
-  // Handle ( ) spaces cleanup explicitly since we moved away from PHP while loops
-  cleaned = cleaned.replace(/\(\s+/g, '(').replace(/\s+\)/g, ')').replace(/\(\)/g, '');
-
-  // 6. Expand abbreviations
-  const abbrevToFullEntries = Object.entries(ABBREV_TO_FULL_DICT).sort((a, b) => b[0].length - a[0].length);
-  for (const [abbrev, fullWord] of abbrevToFullEntries) {
-    if (abbrev.endsWith('.')) {
-      const escaped = abbrev.replace(/\./g, '\\.');
-      const regex = new RegExp(escaped, 'g');
-      if (regex.test(cleaned)) {
-        cleaned = cleaned.replace(regex, fullWord);
-        if (options.showToast) {
-          toast.success(`เปลี่ยนคำย่อ "${abbrev}" เป็น "${fullWord}"`, {
-            duration: 3000,
-          });
-        }
-      }
-    } else {
-      const regex = new RegExp(abbrev, 'g');
-      if (regex.test(cleaned)) {
-        cleaned = cleaned.replace(regex, fullWord);
-        if (options.showToast) {
-          toast.success(`เปลี่ยนคำย่อ "${abbrev}" เป็น "${fullWord}"`, {
-            duration: 3000,
-          });
-        }
-      }
-    }
-  }
-
-  // Final spaces normalization
-  cleaned = cleaned.replace(/\s+/g, ' ').trim();
-
-  // Handle common null-like strings from Excel
-  const upperCleaned = cleaned.toUpperCase();
-  if (upperCleaned === 'NULL' || upperCleaned === 'N/A' || upperCleaned === '-' || upperCleaned === 'ไม่มี' || upperCleaned === 'NONE') {
-    return '';
-  }
-
-  return cleaned;
-};
-
-const cleanInput = (val, type) => {
-  if (val === undefined || val === null || val === 'undefined' || val === 'null') return '';
-  let cleaned = String(val).trim();
-  if (cleaned.toLowerCase() === 'undefined' || cleaned.toLowerCase() === 'null') return '';
-  if (type === 'province') {
-    if (cleaned.startsWith('จ.')) cleaned = cleaned.substring(2).trim();
-    if (cleaned.startsWith('จังหวัด')) cleaned = cleaned.substring(7).trim();
-    if (cleaned === 'กทม' || cleaned === 'กทม.') cleaned = 'กรุงเทพมหานคร';
-    if (cleaned === 'กรุงเทพ') cleaned = 'กรุงเทพมหานคร';
-    if (cleaned === 'อยุธยา') cleaned = 'พระนครศรีอยุธยา';
-    if (cleaned === 'โคราช') cleaned = 'นครราชสีมา';
-  } else if (type === 'amphoe') {
-    if (cleaned.startsWith('อ.')) cleaned = cleaned.substring(2).trim();
-    if (cleaned.startsWith('อำเภอ')) cleaned = cleaned.substring(5).trim();
-    if (cleaned.startsWith('เขต')) cleaned = cleaned.substring(3).trim();
-    if (cleaned === 'สุไหงโกลก') cleaned = 'สุไหงโก-ลก';
-  } else if (type === 'tambon') {
-    if (cleaned.startsWith('ต.')) cleaned = cleaned.substring(2).trim();
-    if (cleaned.startsWith('ตำบล')) cleaned = cleaned.substring(4).trim();
-    if (cleaned.startsWith('แขวง')) cleaned = cleaned.substring(4).trim();
-    if (cleaned === 'สุไหงโกลก') cleaned = 'สุไหงโก-ลก';
-
-    // Correction mappings for typos found in Excel imports
-    if (cleaned === 'ไผ่จำศิล') cleaned = 'ไผ่จำศีล';
-    if (cleaned === 'ปากน้ำกระแส') cleaned = 'ปากน้ำประแส';
-    if (cleaned === 'ตระการ') cleaned = 'ตระการพืชผล';
-    if (cleaned.includes('ปอภาร')) cleaned = 'ปอภาร';
-    if (cleaned === 'วัดไทรย์') cleaned = 'วัดไทร';
-  }
-  return cleaned;
-};
 
 const getLocationCode = (loc, db) => {
   if (!db || db.length === 0 || !loc || !loc.province) return '';
@@ -1505,6 +1352,7 @@ const ConfigPanel = ({ selectedNode, handleUpdateNode, handleDeleteNode, onClose
   const [pendingParentId, setPendingParentId] = React.useState(null);
   const [selectedMoveMode, setSelectedMoveMode] = React.useState(null);
   const [confirmingParentData, setConfirmingParentData] = React.useState(null);
+  const [sanitizeNotice, setSanitizeNotice] = React.useState(null);
 
   const allAncestors = React.useMemo(() => {
     if (!organizations || !selectedNode) return [];
@@ -1707,15 +1555,20 @@ const ConfigPanel = ({ selectedNode, handleUpdateNode, handleDeleteNode, onClose
             value={selectedNode.name || ''}
             onChange={(e) => handleUpdateNode(selectedNode.id, 'name', e.target.value)}
             onBlur={(e) => {
-              const cleaned = sanitizeString(e.target.value, { showToast: true });
-              if (cleaned !== e.target.value) {
+              const rawValue = e.target.value;
+              const symbolCleaned = cleanInvalidSymbols(rawValue);
+              const cleaned = sanitizeString(rawValue);
+              if (cleaned !== rawValue) {
                 handleUpdateNode(selectedNode.id, 'name', cleaned);
+                if (symbolCleaned !== rawValue.replace(/^ +| +$/g, '')) {
+                  setSanitizeNotice({ original: rawValue, cleaned });
+                }
               }
             }}
             placeholder="ระบุชื่อหน่วยงาน..."
           />
           <p className="text-[10px] text-slate-500 font-semibold mt-1">
-            💡 ระบบจะคลีนสระพิมพ์ซ้ำ ลบอักขระพิเศษ และแปลงคำย่ออัตโนมัติเมื่อละจากช่องป้อน
+            💡 ระบบจะคลีนสระพิมพ์ซ้ำและลบอักขระพิเศษอัตโนมัติเมื่อละจากช่องป้อน
           </p>
         </div>
 
@@ -1831,17 +1684,20 @@ const ConfigPanel = ({ selectedNode, handleUpdateNode, handleDeleteNode, onClose
 
           {(() => {
             if (selectedNode.areas?.scope === 'NATIONWIDE' || selectedLocations.length > 0) return null;
-            let matchKey = null;
+            let suggestion = null;
             if (selectedNode.rawRows && selectedNode.rawRows.length > 0) {
               const raw = selectedNode.rawRows[0];
-              matchKey = Object.keys(LOCATION_TYPO_DICT).find(k => 
-                (raw.tambon && String(raw.tambon).includes(k)) || 
-                (raw.amphoe && String(raw.amphoe).includes(k)) || 
-                (raw.province && String(raw.province).includes(k))
-              );
+              const candidates = [raw.tambon, raw.amphoe, raw.province]
+                .map(v => (v ? String(v).trim() : ''))
+                .filter(Boolean);
+              for (const c of candidates) {
+                if (LOCATION_TYPO_DICT[c]) {
+                  suggestion = LOCATION_TYPO_DICT[c];
+                  break;
+                }
+              }
             }
-            if (!matchKey) return null;
-            const suggestion = LOCATION_TYPO_DICT[matchKey];
+            if (!suggestion) return null;
             return (
               <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 flex flex-col gap-3 animate-in fade-in slide-in-from-top-2">
                 <div className="flex items-start gap-2.5">
@@ -1851,7 +1707,7 @@ const ConfigPanel = ({ selectedNode, handleUpdateNode, handleDeleteNode, onClose
                   <div>
                     <h4 className="text-xs font-bold text-amber-800">💡 แนะนำคำที่ถูกต้อง</h4>
                     <p className="text-[11px] text-amber-700 mt-0.5 leading-relaxed">
-                      คุณหมายถึง <span className="font-bold text-amber-900">ต.{suggestion.subdistrict} อ.{suggestion.district} จ.{suggestion.province}</span> ใช่หรือไม่?
+                      คุณหมายถึง <span className="font-bold text-amber-900">{suggestion.subdistrict ? `ต.${suggestion.subdistrict} ` : ''}อ.{suggestion.district} จ.{suggestion.province}</span> ใช่หรือไม่?
                     </p>
                   </div>
                 </div>
@@ -1926,6 +1782,44 @@ const ConfigPanel = ({ selectedNode, handleUpdateNode, handleDeleteNode, onClose
             </button>
           )}
         </div>
+
+        {/* Pop-up แจ้งเตือนเมื่อตรวจพบและแก้ไข Invalid Symbol */}
+        {sanitizeNotice && (
+          <div className="fixed inset-0 z-[100] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
+            <div className="bg-white rounded-2xl shadow-2xl border border-amber-200 max-w-md w-full p-6 space-y-4 animate-in zoom-in-95">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+                  <AlertTriangle size={20} />
+                </div>
+                <div className="flex-1">
+                  <h4 className="font-bold text-slate-800 text-base">ตรวจพบอักขระที่ไม่ถูกต้อง (Invalid Symbol)</h4>
+                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                    ระบบตรวจพบอักขระพิเศษ สัญลักษณ์ที่มองไม่เห็น หรือสระพิมพ์ซ้ำในชื่อหน่วยงาน (มักเกิดจากการคัดลอกมาจาก Excel) และได้แก้ไขให้เรียบร้อยแล้ว
+                  </p>
+                </div>
+              </div>
+
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2 text-xs">
+                <div>
+                  <span className="font-bold text-slate-500 block mb-0.5">ชื่อหน่วยงานหลังแก้ไข:</span>
+                  <div className="font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 break-words">
+                    {sanitizeNotice.cleaned || '(ว่างเปล่า)'}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setSanitizeNotice(null)}
+                  className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-xl shadow-sm transition-colors cursor-pointer"
+                >
+                  รับทราบ
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Modal เลือกต้นสังกัด */}
         {isParentModalOpen && (
@@ -2434,10 +2328,31 @@ const BulkEditLocationModal = ({ isOpen, onClose, locationName, orgs, locationDb
           
           {(() => {
             let suggestion = null;
-            const matchKey = Object.keys(LOCATION_TYPO_DICT).find(k => locationName && locationName.includes(k));
-            
-            if (matchKey) {
-              suggestion = LOCATION_TYPO_DICT[matchKey];
+            const raw = orgs?.[0]?.rawRows?.[0];
+            if (raw) {
+              const candidates = [raw.tambon, raw.amphoe, raw.province]
+                .map(v => (v ? String(v).trim() : ''))
+                .filter(Boolean);
+              for (const c of candidates) {
+                if (LOCATION_TYPO_DICT[c]) {
+                  suggestion = LOCATION_TYPO_DICT[c];
+                  break;
+                }
+              }
+            }
+            if (!suggestion && locationName) {
+              const tokens = locationName
+                .split(/[\s,|/]+/)
+                .map(t => t.replace(/^(ต\.|อ\.|จ\.|ตำบล|อำเภอ|จังหวัด|แขวง|เขต)/, '').trim())
+                .filter(Boolean);
+              const matchedToken = tokens.find(t => LOCATION_TYPO_DICT[t]);
+              if (matchedToken) {
+                suggestion = LOCATION_TYPO_DICT[matchedToken];
+              }
+            }
+
+            if (suggestion) {
+              // Matched exact location typo
             } else if (locationDb && locationName) {
               // Dynamic suggestion: find a subdistrict that exactly appears in the error string
               const partialMatch = locationDb.find(r => 
@@ -2936,7 +2851,7 @@ export default function OrgManagerApp() {
     organizations.forEach(org => {
       idMap.set(org.id, org);
       if (org.name) {
-        const cleanedName = sanitizeString(org.name).toLowerCase();
+        const cleanedName = expandOrgNameForCheck(org.name, orgNameAliases).toLowerCase();
         nameCounts.set(cleanedName, (nameCounts.get(cleanedName) || 0) + 1);
       }
     });
@@ -3020,7 +2935,7 @@ export default function OrgManagerApp() {
 
       // 4. Duplicate name check
       if (node.name) {
-        const cleanedName = sanitizeString(node.name).toLowerCase();
+        const cleanedName = expandOrgNameForCheck(node.name, orgNameAliases).toLowerCase();
         if ((nameCounts.get(cleanedName) || 0) > 1) {
           unreachable.push({
             ...node,
@@ -3327,7 +3242,15 @@ export default function OrgManagerApp() {
         }
         
         const chunk = orgs.slice(i, i + chunkSize);
-        const namesPayload = { names: chunk.map(o => o.name) };
+        const queryNamesSet = new Set();
+        chunk.forEach(o => {
+          if (o.name) queryNamesSet.add(o.name);
+          const expanded = expandOrgNameForCheck(o.name, orgNameAliases);
+          if (expanded && expanded !== o.name) {
+            queryNamesSet.add(expanded);
+          }
+        });
+        const namesPayload = { names: Array.from(queryNamesSet) };
 
         try {
           const apiUrl = import.meta.env.VITE_API_URL || '';
@@ -3365,14 +3288,30 @@ export default function OrgManagerApp() {
           });
           
           chunk.forEach(org => {
-             const matches = resultsByName[org.name] || [];
-             // Check if there is an exact duplicate (score >= 0.99 or identical string trim case-insensitive)
-             const exactMatch = matches.find(m => m.score >= 0.99 || m.db_name.trim().toLowerCase() === org.name.trim().toLowerCase());
-             
+             const origMatches = resultsByName[org.name] || [];
+             const expandedName = expandOrgNameForCheck(org.name, orgNameAliases);
+             const expandedMatches = (expandedName && expandedName !== org.name)
+               ? (resultsByName[expandedName] || [])
+               : [];
+
+             // Only auto-link as exact match when the original (unexpanded) name matches 100%
+             const exactMatch = origMatches.find(
+               m => m.score >= 0.99 || m.db_name.trim().toLowerCase() === org.name.trim().toLowerCase()
+             );
+
              if (exactMatch) {
                exactMatchesMap.set(org.id, exactMatch);
              } else {
-               const validMatches = matches.filter(m => m.score >= 0.5);
+               const mergedByDbId = new Map();
+               [...origMatches, ...expandedMatches].forEach(m => {
+                 if (m.score >= 0.5) {
+                   const existing = mergedByDbId.get(m.db_id);
+                   if (!existing || m.score > existing.score) {
+                     mergedByDbId.set(m.db_id, m);
+                   }
+                 }
+               });
+               const validMatches = Array.from(mergedByDbId.values()).sort((a, b) => b.score - a.score);
                if (validMatches.length > 0) {
                  realConflicts.push({
                    temp_id: org.id,
@@ -4133,7 +4072,7 @@ export default function OrgManagerApp() {
       }));
       return recalculateAllLevels(cleaned);
     });
-    alert('ล้างชื่อหน่วยงาน ปรับการสะกดคำ และแปลงคำย่อทั้งหมดเรียบร้อยแล้ว!');
+    alert('ล้างชื่อหน่วยงานและปรับการสะกดคำทั้งหมดเรียบร้อยแล้ว!');
   };
 
   // If not authenticated, render login screen early
