@@ -65,6 +65,13 @@ The primary objective of the recent sessions was to optimize the backend API to 
   - Updated CSV/Excel parser in `src/App.jsx` to parse `Latitude`, `Longitude`, `รัศมีรับผิดชอบ_เมตร`, and `ประเภท_type_fondue_group_id`.
   - Exported parsed spatial/type attributes inside `node.details` in `src/utils/exportUtils.js`.
   - Added Organization Type badge (`🏫 โรงเรียน (5)` / `🏢 หน่วยงานรัฐ (6)`) and coordinates/radius display in `src/StagingViews.jsx` Table View.
+- **Centralized Correction Rules, Duplicate-Only Abbreviation Check & App Versioning (Dec 18):**
+  - Extracted all sanitization, abbreviation/full-name dictionaries, location typo dictionary, and `cleanInput` into `src/utils/correctionUtils.js` (with unit tests in `src/utils/correctionUtils.test.js`).
+  - Stopped `sanitizeString` from mutating org names with `ABBREV_TO_FULL_DICT` / `orgNameAliases`; moved expansion to `expandOrgNameForCheck` used strictly for local duplicate detection and `/api/similarity` queries (without auto-linking expanded-only matches).
+  - Added `FULL_TO_ABBREV_DICT` (`องค์การบริหารส่วนตำบล` → `อบต.`, `สถานีตำรวจภูธร` → `สภ.`, `สถานีตำรวจนครบาล` → `สน.`, `กรมป้องกันและบรรเทาสาธารณภัย` → `ปภ.`).
+  - Expanded repeated Thai vowel/tone-mark deduplication (`cleanInvalidSymbols`) and added an Invalid Symbol pop-up modal in `ConfigPanel` when invisible/invalid symbols are stripped on blur.
+  - Added 17 exact-text location typos to `LOCATION_TYPO_DICT` and switched matching in `ConfigPanel` and `BulkEditLocationModal` to exact matching.
+  - Added `APP_VERSION` (`2026-12-18`) startup console log in `src/main.jsx` and documented the versioning rule in `.agents/AGENTS.md`.
 
 ## Current State
 - The frontend (`org-chart-creation`) is fully operational and pushed to `main`.
