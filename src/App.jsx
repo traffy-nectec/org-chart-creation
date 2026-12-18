@@ -3342,6 +3342,11 @@ export default function OrgManagerApp() {
             const match = exactMatchesMap.get(o.id);
             o.action = 'LINK';
             o.existing_db_id = match.db_id;
+            o.matched_db_id = match.db_id;
+            o.matched_db_name = match.db_name;
+          } else {
+            delete o.matched_db_id;
+            delete o.matched_db_name;
           }
         });
         // Update main organizations state
@@ -3351,12 +3356,34 @@ export default function OrgManagerApp() {
             return {
               ...o,
               action: 'LINK',
-              existing_db_id: match.db_id
+              existing_db_id: match.db_id,
+              matched_db_id: match.db_id,
+              matched_db_name: match.db_name
             };
+          }
+          if (o.matched_db_id || o.matched_db_name) {
+            const copy = { ...o };
+            delete copy.matched_db_id;
+            delete copy.matched_db_name;
+            return copy;
           }
           return o;
         }));
         toast.success(`ตรวจพบหน่วยงานซ้ำ 100% จำนวน ${exactMatchesMap.size} แห่ง ระบบทำการเชื่อมโยงข้อมูลเดิมให้อัตโนมัติ`, { duration: 4000 });
+      } else {
+        orgs.forEach(o => {
+          delete o.matched_db_id;
+          delete o.matched_db_name;
+        });
+        setOrganizations(prevOrgs => prevOrgs.map(o => {
+          if (o.matched_db_id || o.matched_db_name) {
+            const copy = { ...o };
+            delete copy.matched_db_id;
+            delete copy.matched_db_name;
+            return copy;
+          }
+          return o;
+        }));
       }
 
       setIsCheckingDuplicates(false);
@@ -4878,54 +4905,109 @@ export default function OrgManagerApp() {
       {/* Progressive Conflict Resolution Modal */}
       {isConflictModalOpen && (
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
-          {conflicts.length === 0 && !isCheckingDuplicates ? (
-            <div className="bg-white rounded-2xl shadow-xl w-[500px] max-w-full p-6 flex flex-col items-center text-center animate-in zoom-in-95">
-              <div className="w-16 h-16 bg-green-50 text-green-600 rounded-full flex items-center justify-center mb-4">
-                <CheckCircle size={36} />
-              </div>
-              {(() => {
-                const exactCount = organizations.filter(o => o.action === 'LINK' && o.existing_db_id).length;
-                const totalCount = organizations.length;
-                
-                let title = "ไม่พบหน่วยงานซ้ำซ้อน";
-                let desc = "การตรวจสอบความซ้ำซ้อนเสร็จสิ้น ไม่พบหน่วยงานที่ซ้ำซ้อนหรือใกล้เคียงในฐานข้อมูลระบบ หน่วยงานทั้งหมดที่คุณออกแบบเป็นหน่วยงานใหม่ 100%";
-                
-                if (exactCount > 0) {
-                  if (exactCount === totalCount) {
-                    title = "เชื่อมโยงข้อมูลเดิมสำเร็จ";
-                    desc = `ระบบตรวจพบหน่วยงานที่มีชื่อซ้ำตรงกับระบบเดิม 100% ทั้งหมด (${exactCount} แห่ง) และดำเนินการเชื่อมโยงข้อมูลกับหน่วยงานเดิมให้อัตโนมัติเรียบร้อยแล้ว`;
-                  } else {
-                    title = "ตรวจสอบความซ้ำซ้อนสำเร็จ";
-                    desc = `ระบบตรวจพบหน่วยงานซ้ำตรงกับในระบบเดิม 100% และทำการเชื่อมโยงให้อัตโนมัติจำนวน ${exactCount} แห่ง สำหรับหน่วยงานที่เหลืออีก ${totalCount - exactCount} แห่ง เป็นหน่วยงานใหม่ 100% ที่จะถูกสร้างขึ้นใหม่`;
-                  }
+          {conflicts.length === 0 && !isCheckingDuplicates ? (() => {
+            const matchedOrgs = organizations.filter(o => o.matched_db_id);
+            const exactCount = matchedOrgs.filter(o => o.action === 'LINK' && o.existing_db_id).length;
+            const totalCount = organizations.length;
+
+            let title = "ไม่พบหน่วยงานซ้ำซ้อน";
+            let desc = "การตรวจสอบความซ้ำซ้อนเสร็จสิ้น ไม่พบหน่วยงานที่ซ้ำซ้อนหรือใกล้เคียงในฐานข้อมูลระบบ หน่วยงานทั้งหมดที่คุณออกแบบเป็นหน่วยงานใหม่ 100%";
+
+            if (matchedOrgs.length > 0) {
+              if (exactCount === totalCount) {
+                title = "เชื่อมโยงข้อมูลเดิมสำเร็จ";
+                desc = `ระบบตรวจพบหน่วยงานที่มีชื่อซ้ำตรงกับระบบเดิม 100% ทั้งหมด (${matchedOrgs.length} แห่ง) และเลือกเชื่อมโยงข้อมูลเดิมให้โดยอัตโนมัติ (สามารถเปลี่ยนเป็นสร้างใหม่ได้ในตารางด้านล่าง)`;
+              } else {
+                title = "ตรวจสอบความซ้ำซ้อนสำเร็จ";
+                desc = `พบหน่วยงานที่ตรงกับในระบบเดิม ${matchedOrgs.length} แห่ง (เลือกใช้ของเดิม ${exactCount} แห่ง) และอีก ${totalCount - exactCount} แห่งจะถูกสร้างเป็นหน่วยงานใหม่`;
+              }
+            }
+
+            const handleExactChoiceChange = (orgId, choice) => {
+              setOrganizations(prevOrgs => prevOrgs.map(item => {
+                if (item.id !== orgId) return item;
+                if (choice === 'LINK') {
+                  return { ...item, action: 'LINK', existing_db_id: item.matched_db_id };
                 }
-                
-                return (
-                  <>
-                    <h3 className="text-xl font-bold text-slate-800 mb-2">{title}</h3>
-                    <p className="text-sm text-slate-500 mb-6 leading-relaxed">{desc}</p>
-                  </>
-                );
-              })()}
-              <div className="flex gap-3 w-full">
-                <button
-                  onClick={() => setIsConflictModalOpen(false)}
-                  className="flex-1 px-4 py-2.5 border border-slate-300 hover:bg-slate-50 text-slate-700 font-bold rounded-lg text-sm transition-colors cursor-pointer animate-none"
-                >
-                  ย้อนกลับ
-                </button>
-                <button
-                  onClick={() => {
-                    setIsConflictModalOpen(false);
-                    executeFinalExport(organizations, exportDestination);
-                  }}
-                  className="flex-1 px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-sm transition-colors shadow-md shadow-blue-200 cursor-pointer animate-none"
-                >
-                  ดำเนินการนำเข้าข้อมูล
-                </button>
+                return { ...item, action: 'CREATE', existing_db_id: null };
+              }));
+            };
+
+            return (
+              <div className={`bg-white rounded-2xl shadow-xl ${matchedOrgs.length > 0 ? 'w-[900px] max-h-[85vh]' : 'w-[500px]'} max-w-full p-6 flex flex-col items-center text-center animate-in zoom-in-95`}>
+                <div className="w-14 h-14 bg-green-50 text-green-600 rounded-full flex items-center justify-center mb-3 shrink-0">
+                  <CheckCircle size={32} />
+                </div>
+                <h3 className="text-xl font-bold text-slate-800 mb-1.5 shrink-0">{title}</h3>
+                <p className="text-sm text-slate-500 mb-4 leading-relaxed shrink-0">{desc}</p>
+
+                {matchedOrgs.length > 0 && (
+                  <div className="w-full flex-1 overflow-y-auto border border-slate-200 rounded-xl mb-5 text-left">
+                    <table className="w-full text-sm border-collapse">
+                      <thead className="bg-slate-50 text-slate-700 text-xs uppercase sticky top-0 border-b border-slate-200">
+                        <tr>
+                          <th className="py-2.5 px-3 font-bold">หน่วยงานที่กรอก</th>
+                          <th className="py-2.5 px-3 font-bold">หน่วยงานที่มีแล้ว</th>
+                          <th className="py-2.5 px-3 font-bold text-center w-24">ใช้ของเดิม</th>
+                          <th className="py-2.5 px-3 font-bold text-center w-24">สร้างใหม่</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {matchedOrgs.map(org => {
+                          const isLinked = org.action === 'LINK' && org.existing_db_id === org.matched_db_id;
+                          return (
+                            <tr key={org.id} className="hover:bg-slate-50/80">
+                              <td className="py-2.5 px-3 font-semibold text-slate-800">{org.name}</td>
+                              <td className="py-2.5 px-3 text-slate-700">
+                                <div className="font-semibold text-blue-700">{org.matched_db_name || org.name}</div>
+                                <div className="text-[11px] text-slate-400">ID: {org.matched_db_id}</div>
+                              </td>
+                              <td className="py-2.5 px-3 text-center">
+                                <input
+                                  type="radio"
+                                  name={`exact-match-${org.id}`}
+                                  checked={isLinked}
+                                  onChange={() => handleExactChoiceChange(org.id, 'LINK')}
+                                  className="w-4 h-4 text-blue-600 cursor-pointer accent-blue-600"
+                                />
+                              </td>
+                              <td className="py-2.5 px-3 text-center">
+                                <input
+                                  type="radio"
+                                  name={`exact-match-${org.id}`}
+                                  checked={!isLinked}
+                                  onChange={() => handleExactChoiceChange(org.id, 'CREATE')}
+                                  className="w-4 h-4 text-emerald-600 cursor-pointer accent-emerald-600"
+                                />
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                <div className="flex gap-3 w-full shrink-0">
+                  <button
+                    onClick={() => setIsConflictModalOpen(false)}
+                    className="flex-1 px-4 py-2.5 border border-slate-300 hover:bg-slate-50 text-slate-700 font-bold rounded-lg text-sm transition-colors cursor-pointer animate-none"
+                  >
+                    ย้อนกลับ
+                  </button>
+                  <button
+                    onClick={() => {
+                      setIsConflictModalOpen(false);
+                      executeFinalExport(organizations, exportDestination);
+                    }}
+                    className="flex-1 px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-sm transition-colors shadow-md shadow-blue-200 cursor-pointer animate-none"
+                  >
+                    ดำเนินการนำเข้าข้อมูล
+                  </button>
+                </div>
               </div>
-            </div>
-          ) : (
+            );
+          })() : (
             <div className="bg-white rounded-2xl shadow-xl w-[1100px] max-w-full max-h-[90vh] flex flex-col animate-in zoom-in-95">
               <div className="px-6 py-4 border-b border-slate-100 flex flex-col gap-4 bg-amber-50 rounded-t-2xl shrink-0">
               <div className="flex items-center justify-between">
@@ -5028,10 +5110,14 @@ export default function OrgManagerApp() {
                                       : veryLowConflicts;
 
                 if (activeConflicts.length === 0) {
+                  const tabLabel = activeConflictTab === 'high' ? 'คล้ายมาก'
+                    : activeConflictTab === 'medium' ? 'ปานกลาง'
+                    : activeConflictTab === 'low' ? 'คล้ายน้อย'
+                    : 'คล้ายน้อยมาก';
                   return (
                     <div className="text-center py-10 flex flex-col items-center justify-center h-full">
                       <div className="text-slate-300 mb-4"><Check size={48} /></div>
-                      <h4 className="text-lg font-bold text-slate-500">ไม่มีข้อมูลในหมวดหมู่นี้</h4>
+                      <h4 className="text-lg font-bold text-slate-500">ไม่มีหน่วยงานชื่อคล้ายกัน ในหมวดหมู่{tabLabel}</h4>
                     </div>
                   );
                 }

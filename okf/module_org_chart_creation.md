@@ -30,7 +30,8 @@ timestamp: "2026-12-18"
 * รวมกฎการทำความสะอาดข้อมูล (`cleanInvalidSymbols`, `sanitizeString`, `expandOrgNameForCheck`, `cleanInput`) และพจนานุกรม (`FULL_TO_ABBREV_DICT`, `ABBREV_TO_FULL_DICT`, `LOCATION_TYPO_DICT`) ไว้ที่เดียว
 * แยกการขยายตัวย่อ (`ABBREV_TO_FULL_DICT`) ไปใช้เฉพาะตอนเช็คชื่อซ้ำ/คล้าย โดยไม่เปลี่ยนชื่อหน่วยงานจริงของผู้ใช้
 * แจ้งเตือนผ่าน Pop-up เมื่อตรวจพบและแก้ไข Invalid Symbol หรือสระ/วรรณยุกต์ภาษาไทยพิมพ์ซ้ำ
-* แสดงเลขเวอร์ชัน `APP_VERSION` จาก `src/main.jsx` ใน Browser Console ทุกครั้งที่เริ่มต้นแอป
+* แสดงตารางสรุปการเชื่อมโยงหน่วยงานที่ตรงกับฐานข้อมูล (`หน่วยงานที่กรอก | หน่วยงานที่มีแล้ว | ใช้ของเดิม | สร้างใหม่`) พร้อม Radio Button ให้เลือกเปลี่ยนได้ และแสดงข้อความแยกตามหมวดหมู่เมื่อไม่มีหน่วยงานชื่อคล้ายกัน
+* แสดงเลขเวอร์ชัน `APP_VERSION` (`2026-12-18.4`) จาก `src/main.jsx` ใน Browser Console ทุกครั้งที่เริ่มต้นแอป
 
 ## 3. Usage Guidelines
 * **Dev Server:** `npm run dev` ภายในโฟลเดอร์ `org-chart-creation`
