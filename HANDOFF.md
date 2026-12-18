@@ -71,7 +71,10 @@ The primary objective of the recent sessions was to optimize the backend API to 
   - Added `FULL_TO_ABBREV_DICT` (`องค์การบริหารส่วนตำบล` → `อบต.`, `สถานีตำรวจภูธร` → `สภ.`, `สถานีตำรวจนครบาล` → `สน.`, `กรมป้องกันและบรรเทาสาธารณภัย` → `ปภ.`).
   - Expanded repeated Thai vowel/tone-mark deduplication (`cleanInvalidSymbols`) and added an Invalid Symbol pop-up modal in `ConfigPanel` when invisible/invalid symbols are stripped on blur.
   - Added 17 exact-text location typos to `LOCATION_TYPO_DICT` and switched matching in `ConfigPanel` and `BulkEditLocationModal` to exact matching.
-  - Added `APP_VERSION` (`2026-12-18`) startup console log in `src/main.jsx` and documented the versioning rule in `.agents/AGENTS.md`.
+  - Added `APP_VERSION` (`2026-12-18.4`) startup console log in `src/main.jsx` and documented the versioning rule in `.agents/AGENTS.md`.
+- **Exact-Match Linking Table & Conflict Tab Empty Labels (Dec 18.4):**
+  - Stored `matched_db_id` and `matched_db_name` on 100%-matched orgs in `performBulkSimilaritySearch` and added an interactive table (`หน่วยงานที่กรอก | หน่วยงานที่มีแล้ว | ใช้ของเดิม | สร้างใหม่`) with radio buttons in the completion modal so users can review or switch any matched org between `LINK` and `CREATE`.
+  - Updated empty-state messages in the 4-tier similarity modal to specify the active tab (`ไม่มีหน่วยงานชื่อคล้ายกัน ในหมวดหมู่คล้ายมาก / ปานกลาง / คล้ายน้อย / คล้ายน้อยมาก`).
 
 ## Current State
 - The frontend (`org-chart-creation`) is fully operational and pushed to `main`.
